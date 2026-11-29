@@ -14,8 +14,12 @@ The target is a native shared object exporting the canonical `infiltrator_filesy
 
 ## 3. Source provenance and completion
 
-The extraction starting point is [XFS5: native/xfs_reader.c](https://github.com/Infiltrator-Projects/Filesystem-XFS5/blob/main/native/xfs_reader.c). Preserve applicable inherited licences and notices; new project-authored code is GPL-3.0-or-later. Extract only the assigned format and retain its native variants. Validate against original-format references and independent media; record implementation completion separately from qualification. A historical combined-provider release is not a release of this provider.
+The extraction starting point is [XFS5: native/xfs_reader.c](https://github.com/Infiltrator-Projects/Filesystem-XFS5/blob/fe41bcf3ebc3f726075a9a3705873a2b11964189/native/xfs_reader.c). Preserve applicable inherited licences and notices; new project-authored code is GPL-3.0-or-later. Extract only the assigned format and retain its native variants. Validate against original-format references and independent media; record implementation completion separately from qualification. A historical combined-provider release is not a release of this provider.
 
 ## 4. Build and release policy
 
 The intended release is a portable amd64 DEB and CPU-native source-first RUN; GitHub supplies the automatic source archive. Installation paths, technical documentation and build commands must be documented from the actual implementation once present. No package or BOOT support is currently asserted.
+
+## Technical reference
+
+[Native format layout and extraction reference](docs/XFS4-TECHNICAL-REFERENCE.md) — field offsets, allocation and mapping semantics, identification requirements and explicit qualification boundaries.
