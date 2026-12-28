@@ -181,7 +181,7 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
        r->log_start!=2ull*r->ag_blocks+8 || r->log_blocks!=FMT_LOG_BLOCKS ||
        xfs_be16(sb+100)!=0xb4a4u || sb[126]!=(full==2) || xfs_be64(sb+128)!=64 ||
        xfs_be64(sb+64)!=65 || xfs_be64(sb+72)!=66 || xfs_be64(sb+16) ||
-       xfs_be32(sb+200)!=0x28au || xfs_be32(sb+204)!=0x28au ||
+       xfs_be32(sb+180)!=2u || xfs_be32(sb+200)!=0x28au || xfs_be32(sb+204)!=0x28au ||
        xfs_be64(sb+208) || xfs_be64(sb+216) || xfs_be64(sb+224) ||
        xfs_be64(sb+232) || xfs_be64(sb+240) ||
        memcmp(sb+32,r->uuid,16))return IFS_FS_UNSUPPORTED;
