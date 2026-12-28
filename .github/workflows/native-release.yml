@@ -79,6 +79,23 @@ jobs:
             ! readelf -SW "$module" | grep -F '.infiltrator_boot'
           done
           echo XFS4_STANDALONE_CARRIERS_PASS
+      - uses: actions/checkout@v4
+        with:
+          repository: Infiltrator-Projects/Boot
+          ref: 4dba6bfa39e1fb9f09361f22e148ce4c68f80f4b
+          path: exchange-boot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Infiltrator-Projects/Libraries
+          ref: 75a99474380a886ca7e8e29205d7e46ebd9f01d0
+          path: exchange-headers
+          persist-credentials: false
+      - name: Verify clean Linux unmount, offline writes, Linux remount and xfs_repair
+        run: |
+          set -euo pipefail
+          dpkg-deb -x dist/*.deb "$RUNNER_TEMP/exchange-pkg"
+          bash tests/kernel-exchange.sh xfs4 "$RUNNER_TEMP/exchange-pkg/System/Filesystems/XFS4.so"
       - uses: actions/upload-artifact@v4
         with:
           name: native-filesystem-release
