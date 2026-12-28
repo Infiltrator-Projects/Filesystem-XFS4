@@ -31,6 +31,7 @@ jobs:
           grep -F "$GITHUB_SHA" "$bootstrap"
           python3 standalone/check-package.py dist/*.deb --profile portable
           python3 standalone/check-documentation-upgrade.py dist/*.deb
+          dpkg-deb -f dist/*.deb X-Infiltrator-Source-Revision X-Infiltrator-Resource-SHA256
           test "$(find dist -name '*.deb' | wc -l)" = 1
           test "$(find dist -name '*.run' | wc -l)" = 1
       - name: Prove source-first RUN creates CPU-native Debian with one SO and PDF
