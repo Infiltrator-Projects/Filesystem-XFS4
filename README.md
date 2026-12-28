@@ -9,3 +9,9 @@ Offline changes, consistency checking and relocation require the verified four-g
 GitHub Actions runs Common V2 contract, lifecycle and interrupted-operation tests, reads independent `mkfs.xfs -m crc=0` images and checks the writer's media with `xfs_repair -n`. The package supplies one module and the technical manual.
 
 The shared reader, packaging and test infrastructure were adapted from [Filesystem-XFS5 at c34e038](https://github.com/Infiltrator-Projects/Filesystem-XFS5/tree/c34e038d8ec6ef897ef5cef5c2acebf9ed2cd597). See the [XFS4 technical reference](docs/XFS4-TECHNICAL-REFERENCE.md) and [licence](LICENSE).
+
+## Clean Linux unmounts
+
+The offline writer accepts a clean Linux unmount on provider-created XFS4 volumes within the four-group, shortform-root profile. It verifies the last unmount record, compares all three backup superblocks, and checks the active counters against file extents and both free-space trees. A regular file can have an empty extent-format attribute fork. Nonempty attributes, replay and general updates to arbitrary mkfs.xfs images are outside this profile.
+
+The release check uses disposable images, Linux file creation, an offline replacement and a second Linux mount. It also tests a 4 KiB host transfer, xfs_repair in read-only mode and write refusal on damaged copies.

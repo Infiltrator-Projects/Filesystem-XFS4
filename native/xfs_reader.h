@@ -5,7 +5,7 @@
 
 typedef struct {
     IfsFsHostRuntimeV2 host;
-    uint64_t blocks, root, log_start;
+    uint64_t blocks, root, log_start, clean_lsn;
     uint32_t block_bytes, ag_blocks, log_blocks;
     uint16_t inode_bytes, sector_bytes;
     uint8_t ag_log, inop_log, dir_log, v5, ftype, sparse, rmap;
@@ -14,7 +14,8 @@ typedef struct {
 } XfsReader;
 
 int xfs_reader_configure(XfsReader *, const IfsFsHostRuntimeV2 *, const uint8_t *);
-int xfs_reader_check_root(const XfsReader *);
+int xfs_reader_clean_log(const XfsReader *, uint64_t *);
+int xfs_reader_check_root(XfsReader *);
 int xfs_reader_metadata(const XfsReader *r,const char *path,IfsFsMetadataV2 *out);
 int xfs_reader_stat(const XfsReader *, const char *, IfsFsEntryV2 *);
 int xfs_reader_list(const XfsReader *, const char *, uint32_t, IfsFsEntryV2 *);

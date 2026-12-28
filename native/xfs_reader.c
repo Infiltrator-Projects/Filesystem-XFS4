@@ -674,7 +674,7 @@ int xfs_reader_read(const XfsReader *r, const char *path, uint64_t offset, void 
 /* A read-only boot provider cannot replay the XFS journal. Locate the newest
  * log header and the end of its cycle-stamped data, including wrapped records.
  * Refuse an incomplete record or a last transaction other than clean unmount. */
-static int clean_log(const XfsReader *r)
+int xfs_reader_clean_log(const XfsReader *r, uint64_t *lsn_out)
 {
     uint64_t start;
     if (physical(r, r->log_start, r->log_blocks, &start))
@@ -815,13 +815,15 @@ static int clean_log(const XfsReader *r)
     }
     rc = (~crc == wanted || ~crc32 == wanted) ? IFS_FS_OK : IFS_FS_CORRUPT;
 done:
+    if (!rc)
+        *lsn_out = latest;
     r->host.release(r->host.context, p);
     return rc;
 }
 
-int xfs_reader_check_root(const XfsReader *r)
+int xfs_reader_check_root(XfsReader *r)
 {
-    int rc = clean_log(r);
+    int rc = xfs_reader_clean_log(r, &r->clean_lsn);
     if (rc)
         return rc;
     Inode root;

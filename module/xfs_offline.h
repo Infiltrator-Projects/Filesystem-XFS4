@@ -147,8 +147,22 @@ static int x_groups(const XfsReader *r,XEdit *x)
     return IFS_FS_OK;
 }
 
+/* Keep the formatter's byte-for-byte empty-log check on a fresh volume.
+ * Once Linux has appended transactions, require the same validated clean
+ * unmount at the head of the journal on every subsequent inventory. No log
+ * record is replayed, cleared or written by the offline editor. */
+static int x_logged(const XfsReader *r)
+{
+    return r->clean_lsn > (UINT64_C(1)<<32);
+}
 static int x_log(const XfsReader *r,int full)
 {
+    if(x_logged(r)){
+        uint64_t lsn=0;
+        int rc=xfs_reader_clean_log(r,&lsn);
+        if(rc)return rc;
+        return lsn==r->clean_lsn?IFS_FS_OK:IFS_FS_BUSY;
+    }
     uint8_t expect[FMT_BLOCK],*tmp=r->host.allocate(r->host.context,65536u);
     if(!tmp)return IFS_FS_NO_MEMORY;
     fmt_log(expect,r->uuid);
@@ -165,6 +179,31 @@ static int x_log(const XfsReader *r,int full)
     x_drop(r,tmp);return rc;
 }
 
+/* A mounted kernel updates the primary counters. The secondary copies
+ * still describe a previous consistent point. Require all three backups
+ * to agree and compare every immutable field to the primary. Its counters
+ * are checked separately against the exact live extent and inode census. */
+static int x_kernel_group(const XfsReader *r,unsigned ag,unsigned index,
+                          uint8_t *p,const uint8_t *expected,uint8_t *replica)
+{
+    if(index){
+        return IFS_FS_OK;
+    }
+
+    if(ag){
+        if(ag==1)memcpy(replica,p,512);
+        else if(memcmp(replica,p,512))return IFS_FS_CORRUPT;
+        if(xfs_be64(p+136)>61 || xfs_be64(p+144)>r->blocks-FMT_LOG_BLOCKS)
+            return IFS_FS_CORRUPT;
+        /* On first use of an attribute fork Linux sets ATTRBIT in
+         * the primary. A stale copy can lack it, never the reverse. */
+        if((xfs_be16(p+100)|0x10u)==xfs_be16(expected+100))
+            memcpy(p+100,expected+100,2);
+        memcpy(p+136,expected+136,16);
+    }
+    return IFS_FS_OK;
+}
+
 static int x_scan(const XfsReader *r,XEdit *x,int full)
 {
     uint8_t *sb=x->sb;
@@ -179,7 +218,8 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
        r->v5 || r->root!=64 || r->inode_bytes!=512 || r->sector_bytes!=512 ||
        r->block_bytes!=FMT_BLOCK || r->ag_blocks*4ull!=r->blocks ||
        r->log_start!=2ull*r->ag_blocks+8 || r->log_blocks!=FMT_LOG_BLOCKS ||
-       xfs_be16(sb+100)!=0xb4a4u || sb[126]!=(full==2) || xfs_be64(sb+128)!=64 ||
+       (xfs_be16(sb+100)!=0xb4a4u &&
+        !(x_logged(r)&&xfs_be16(sb+100)==0xb4b4u)) || sb[126]!=(full==2) || xfs_be64(sb+128)!=64 ||
        xfs_be64(sb+64)!=65 || xfs_be64(sb+72)!=66 || xfs_be64(sb+16) ||
        xfs_be32(sb+180)!=2u || xfs_be32(sb+200)!=0x28au || xfs_be32(sb+204)!=0x28au ||
        xfs_be64(sb+208) || xfs_be64(sb+216) || xfs_be64(sb+224) ||
@@ -213,9 +253,17 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
     if(at!=bytes)return IFS_FS_CORRUPT;
     for(uint32_t i=0;i<X_INODES;i++){
         const uint8_t *ino=x->inos[i];
-        if(xfs_be16(ino)!=0x494e || ino[4]!=2 || xfs_be16(ino+80) || ino[82] ||
+        if(xfs_be16(ino)!=0x494e || ino[4]!=2 || xfs_be16(ino+80) ||
            xfs_be32(ino+96)!=UINT32_MAX)
             return IFS_FS_CORRUPT;
+        /* Linux may leave an empty extent-format attribute fork on
+         * ordinary files. Never interpret its bytes as file extents. */
+        if(ino[82]){
+            unsigned split=8u*ino[82];
+            if(!x_logged(r) || !(xfs_be16(sb+100)&0x10u) || i<3 ||
+               i>=3+x->count || ino[83]!=2 || split<16 || split>512-X_FORK-16 ||
+               xfs_be32(ino+76)>split/16u)return IFS_FS_UNSUPPORTED;
+        }
         if(i>=3+x->count && (xfs_be16(ino+2) || xfs_be32(ino+16) ||
            xfs_be64(ino+56) || xfs_be64(ino+64) || xfs_be32(ino+76) ||
            xfs_be16(ino+90)))return IFS_FS_CORRUPT;
@@ -231,10 +279,16 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
         if(rc)return rc;
     }
     if((rc=x_groups(r,x)))return rc;
-    uint8_t observed[FMT_BLOCK];
+    uint8_t observed[FMT_BLOCK],replica[512]={0};
     for(unsigned a=0;a<FMT_AGS;++a)for(unsigned i=0;i<4;++i) {
         if((rc=x_read(r,a*r->ag_blocks+i,observed,FMT_BLOCK)))return rc;
         const uint8_t *expected=x->group[a][i];
+        if(x_logged(r)){
+            /* A pending repair requires identical marked superblocks. */
+            if(full==2 && !i && memcmp(observed,expected,512))return IFS_FS_CORRUPT;
+            rc=x_kernel_group(r,a,i,observed,expected,replica);
+            if(rc)return rc;
+        }
         if(full==2 && i==0){
             /* V4 has no metadata checksums. Check all invariant fields and
              * the independent BNO/CNT census before rebuilding the AGF. */
@@ -328,9 +382,13 @@ static int x_recover_impl(Mount *m,uint64_t *repaired)
     if(!rc)rc=x_sync(r);
     /* Verify all rebuilt free indices against the inode census before
      * clearing the in-progress flag on any copy. */
-    uint8_t actual[FMT_BLOCK];
+    uint8_t actual[FMT_BLOCK],replica[512]={0};
     for(unsigned a=0;a<FMT_AGS&&!rc;a++)for(unsigned i=0;i<4&&!rc;i++){
         rc=x_read(r,a*r->ag_blocks+i,actual,sizeof(actual));
+        if(!rc&&x_logged(r)){
+            if(!i&&memcmp(actual,x->group[a][i],512))rc=IFS_FS_CORRUPT;
+            if(!rc)rc=x_kernel_group(r,a,i,actual,x->group[a][i],replica);
+        }
         if(!rc&&memcmp(actual,x->group[a][i],sizeof(actual)))rc=IFS_FS_CORRUPT;
     }
     x->sb[126]=0;
@@ -425,7 +483,7 @@ done:
 
 static void x_repoint(uint8_t *ino,uint32_t base,uint32_t len)
 {
-    memset(ino+X_FORK,0,512-X_FORK);
+    memset(ino+X_FORK,0,ino[82]?8u*ino[82]:512u-X_FORK);
     xfs_put_be32(ino+76,1);x_set(ino+X_FORK,0,base,len);
 }
 static int x_copy(const XfsReader *r,const uint8_t *ino,uint32_t base,uint32_t blocks,
