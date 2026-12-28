@@ -1,0 +1,246 @@
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS4 - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 18 Tf 43 736 Td (Contents) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 711 Td (1. History and version boundary) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 695 Td (2. Superblock fields and geometry) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 679 Td (3. Superblock statistics and v5 features) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 663 Td (4. Encoded block and inode addressing) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 647 Td (5. Allocation group headers and free space) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 631 Td (6. Inode allocation and orphan state) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 615 Td (7. Dinode core and forks) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 599 Td (8. Packed extent records and example) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 583 Td (9. B-tree nodes and inode-root geometry) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 567 Td (10. Directory and extended-attribute formats) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 551 Td (11. Reverse maps, reflink and allocation ownership) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 535 Td (12. Implementation and qualification boundary) Tj ET
+0.08 0.14 0.20 rg BT /F1 11 Tf 43 519 Td (13. Journal, recovery and validation) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 1) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (1. History and version boundary) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (XFS originated at Silicon Graphics for IRIX workstation/server streaming and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (parallel large-file workloads in the 1990s. The Linux port followed in the) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (early 2000s and entered mainline in the 2.6 era. It uses independently managed) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (allocation groups, extent mappings, B-trees, dynamic inode allocation and a) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (metadata transaction log. This reference is pinned to Linux v6.12's libxfs) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (definitions, distinguishing legacy v4 superblocks from v5 CRC-enabled metadata.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (A v5 volume may additionally use reverse mappings, shared extents, sparse inode) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (chunks, bigtime and other features. Those flags must be admitted individually.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (XFS is not a bitmap-based ext2-style allocator; a block's group-relative) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (address, encoded filesystem-block number and physical linear block number are) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 566 Td (distinct.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 542 Td (Allocation groups improve parallelism but add independent metadata and geometry) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 528 Td (requirements. Ordinary file payload has no native checksum.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 2) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (2. Superblock fields and geometry) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (Ordinary superblock integers are big-endian. The first superblock begins at volume) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (byte zero; each allocation group begins with another superblock. Magic XFSB) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (\(0x58465342\) at 0, block bytes 4, 64-bit data/realtime block and realtime extent) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (counts 8/16/24, UUID 32, internal log start 48, root inode 56, realtime) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (bitmap/summary inode 64/72. Realtime extent size 80, blocks per AG 84, AG count 88,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (realtime bitmap blocks 92, log blocks 96; 16-bit version, sector size, inode size) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (and inodes per block at 100/102/104/106. Label 108..119; block, sector, inode,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (inodes-per-block and AG-block exponent bytes 120..124. Validate actual AG count,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (shorter last AG, power-of-two geometry, feature flags and in-progress marker before) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (using any address.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 3) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (3. Superblock statistics and v5 features) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (64-bit allocated inode count, free inode count, free data blocks and free realtime) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (extents at 128/136/144/152; user and group quota inode numbers 160/168. Quota flags) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (at 176, inode alignment 180, stripe unit and width 184/188, directory block) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (exponent 192, log sector exponent 193, log sector bytes 194 and log stripe unit) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (196. Features2 at 200 and historical duplicate at 204; v5 compatible,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (RO-compatible, incompatible and log-incompatible masks at 208/212/216/220.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (Little-endian CRC at 224, sparse inode alignment 228, project quota inode 232, LSN) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (240, metadata UUID 248. The ordinary v5 CRC is CRC32C with the format-specific) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (field and coverage rules; do not confuse its byte order with surrounding fields.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (Unknown log-incompatible bits prohibit safe recovery.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 4) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (4. Encoded block and inode addressing) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (Let A=AG-block exponent, G=blocks per group and B=block bytes. An encoded fsblock x) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (has AG number x>>A and relative block x & \(2^A-1\). Its linear physical block is) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (AG*G+relative, not necessarily x. For G=100000, A=17, AG 2 relative block 300,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (encoded value is 262444, but physical block is 200300. An inode number packs the AG) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (number above A+inopblog low bits. Decode the low bits into AG-relative block and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (in-block inode index; inode byte address equals \(AG*G+agbno\)*B+index*inode_size.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (Verify group boundaries and that the inode chunk actually exists in the inode) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (allocation tree. Never accept an arbitrary encoded inode simply because its) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (computed byte offset fits the image.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 5) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (5. Allocation group headers and free space) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (At each AG start, the superblock is followed by AGF, AGI and AGFL at) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (sector-relative offsets one, two and three, not necessarily separate filesystem) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (blocks. AGF magic XAGF, version, group number, length at 0/4/8/12; block-number,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (count and reverse-mapping roots at 16/20/24, levels 28/32/36; free-list) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (first/last/count 40/44/48, free blocks 52, longest run 56, allocation-tree blocks) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (60; UUID 64. V5 refcount root/level at 88/92. Free extent records contain) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (big-endian startblock and blockcount. The block-number tree orders by start; the) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (count tree orders by length and start. Both describe the same free ranges. AGFL is) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (a reserve for allocation-tree blocks, not ordinary file free space. Check) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (duplicate, overlapping and out-of-group extents and cross-reconcile both trees.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 6) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (6. Inode allocation and orphan state) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (AGI magic XAGI, version, group number, length at 0/4/8/12, allocated inode count) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (16, inode-tree root 20, level 24, free count 28, recent inode/dir hints 32/36. Its) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (64 unlinked-inode buckets begin at 40. The v5 UUID is at 296, CRC 312 and LSN 320,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (free inode tree root/level 328/332. The inode allocation tree uses chunks of 64) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (inode identities, with a 64-bit free mask; sparse chunks can have a hole mask and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (counts replacing the legacy full-chunk fields. A set free bit does not establish) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (that a sparse missing inode slot has a physical record. Cross-check the optional) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (free-inode tree and never reclaim an unlinked but still referenced inode without) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (native recovery rules.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 7) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (7. Dinode core and forks) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (Inode magic IN at 0, mode 2, version 4, data format 5, legacy links 6, UID/GID) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (8/12, link count 16, project ID halves 20/22. Atime/mtime/ctime at 32/40/48, size) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (56, allocated blocks 64, extent-size hint 72, ordinary data/attr extent counts) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (76/80, attr-fork offset byte 82 and attr format 83, flags 90, generation 92, next) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (unlinked 96. Legacy core size is 100; v3 adds CRC at 100, change count 104, LSN) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (112, flags2 120, CoW hint 128, creation time 144, self inode 152 and UUID 160,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (ending at 176. Large extent counts and bigtime alter specific fields under flags.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (Fork offset is measured in eight-byte units from the literal area. Local, extent,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (B-tree and device formats are distinct; validate fork bounds and type.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 8) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (8. Packed extent records and example) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (Each extent mapping is two big-endian 64-bit words w0 and w1. Unwritten flag is w0) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (bit 63; logical startoff=\(w0>>9\)&\(\(1<<54\)-1\). Physical) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (startblock=\(\(w0&0x1ff\)<<43\)|\(w1>>21\), length=w1&\(\(1<<21\)-1\). Startoff and length) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (use filesystem blocks. Example: logical run starts at block 200, length 12,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (physical start encoded for AG 2 relative block 300; logical block 205 maps to AG 2) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (relative 305. Translate to physical linear block with the actual AG size, then add) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (in-block offset. Unwritten extents are allocated but read as zero, and absent) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (mappings are holes. Validate ordering, extent length, AG crossing restrictions and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (EOF; realtime data uses a separate address domain.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 9) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (9. B-tree nodes and inode-root geometry) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (All ordinary B-tree blocks start with magic at 0, level 4 \(16 bits\) and record) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (count 6. Legacy short-pointer headers are 16 bytes, long-pointer headers 24;) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (CRC-enabled headers are 56 and 72 respectively, incorporating physical identity,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (owner, LSN, UUID and checksum. Short pointers are AG-relative; long mapping) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (pointers are encoded fsblocks. Leaf records and internal key/pointer arrays have) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (different geometry; pointer-array position depends on maximum records rather than) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (used count. The data-fork B-tree root is a compact in-inode structure with level) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (and count followed by keys and pointers. Verify exact magic and revision, node) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (bounds, monotone keys, parent ranges, level transitions and cycles. Do not use) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (sizeof the combined in-memory header as a disk-header size.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 10) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (10. Directory and extended-attribute formats) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (Small directories may store shortform data directly in the inode, with compact) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (parent and inode numbers selected by the shortform header. Larger directories use) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (block, leaf and node forms. Dir2 data headers occupy 16 bytes; dir3 adds CRC, block) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (identity, LSN, UUID and owner for a 64-byte data header. A live data entry contains) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (64-bit inode, name length byte, name bytes, optional filetype and trailing 16-bit) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (offset tag, aligned to eight bytes. A free record starts with 0xffff and a length) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (and has its own trailing offset tag. Validate tags and bounds, and use the native) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (hashed leaf entries to locate candidates rather than treating hashes as unique) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (names. Extended attributes have local and remote representations and separate fork) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (metadata; preserve names, values, ACLs and security namespaces.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 11) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (11. Reverse maps, reflink and allocation ownership) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (V5 reverse mapping can associate physical extents with owner inode or metadata) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (identity and logical offset; reference-count trees describe shared extents. A) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (duplicate physical reference is not necessarily corruption when reflink is) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (admitted. The forward mapping, reverse mapping and reference counts must agree) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (before relocation or reclamation. Delayed allocation is a runtime reservation and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (must not be fabricated as a persistent physical run. Realtime volumes require their) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (own bitmap/summary and device identity. A defrag plan must preserve extent state,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (sharing, data and attr fork mappings, allocation-group counters, and journal) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (ordering; a simple free-space scan cannot establish safe ownership.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 12) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (12. Implementation and qualification boundary) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (At historical revision f91c0ee203d8 the hosted and embedded reader validated v4/v5) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (geometry, internal log state, inode allocation trees, shortform/data directories) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (and direct/bmap mappings; hosted FORMAT was separate. Tests covered 4Kn and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (contradictory geometry with recomputed metadata CRC. External logs, realtime) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (volumes, ASCII-insensitive lookup, symlink traversal and journal replay were) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (outside that baseline reader scope.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 612 Td (Common V2 is the independent provider interface:) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 598 Td (https://github.com/Infiltrator-Projects/Libraries/blob/main/docs/FILESYSTEM_COMMON_) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 584 Td (ABI_V2.md . Negotiate real operation masks and media profiles. Use bounded host) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 570 Td (I/O, exclusive unmounted ownership and durable flush for mutation; distinguish) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 556 Td (unsupported, corrupt, I/O and stale-handle results. Test Media and Defragmenter use) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 542 Td (the same engine. Hosted, freestanding, BOOT, kernel, recovery and package) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 528 Td (qualification are independent. Current capability and release status belongs to the) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 514 Td (repository README and exact-source qualification records; historical evidence is) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 500 Td (not a current status claim.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 476 Td (Historical source or test reference:) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 462 Td (https://github.com/Infiltrator-Projects/Filesystem-XFS/tree/f91c0ee203d8 .) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 13) Tj ET
+
+%%Page
+0.06 0.15 0.23 rg 0 768 595 74 re f
+1 1 1 rg BT /F2 10 Tf 43 811 Td (INFILTRATOR / FILESYSTEM ENGINEERING) Tj ET
+BT /F2 22 Tf 43 784 Td (XFS - technical reference) Tj ET
+0.08 0.14 0.20 rg BT /F2 15 Tf 43 736 Td (13. Journal, recovery and validation) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 706 Td (The internal or external XFS log stores metadata transactions and intent/completion) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 692 Td (items. Recovery must establish log head/tail, cycle and record sequence, validate) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 678 Td (committed items, and apply native buffer/inode replay and deferred operations) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 664 Td (before trusting a dirty namespace. CRC checks alone do not establish transaction) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 650 Td (consistency. A writer must reserve space and log capacity, copy verified data and) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 636 Td (publish changed mappings and allocator metadata under native transaction rules; do) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 622 Td (not retire blocks until recovery can safely establish ownership. Exact log record) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 608 Td (and item layouts require further dedicated source and crash-fixture validation.) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 594 Td (Sources: https://github.com/torvalds/linux/tree/v6.12/fs/xfs \(libxfs/xfs_format.h,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 580 Td (xfs_da_format.h, xfs_bmap_btree.c, xfs_bmap.c and log recovery sources\). Test) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 566 Td (independent xfsprogs images with v4/v5, sparse chunks, non-power-of-two AG size,) Tj ET
+0.08 0.14 0.20 rg BT /F3 10 Tf 43 552 Td (forks, unwritten extents, reflinks, multiple devices and interrupted relocation.) Tj ET
+0.2 0.3 0.4 rg BT /F1 9 Tf 43 32 Td (Historical development and engineering reference | 14) Tj ET

@@ -1,0 +1,7 @@
+{
+  "repository": "Filesystem-XFS4",
+  "module": "XFS4.so",
+  "pdf": "docs/XFS4.pdf",
+  "abi": "infiltrator_filesystem_api_v2",
+  "build_system": "cmake"
+}

@@ -1,0 +1,43 @@
+name: XFS4 independent SO build and media tests
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  xfs4-so:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libssl-dev libsqlite3-dev xfsprogs
+      - name: Build XFS4.so using pinned Libraries Common
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+      - name: Prove native analysis and module formatting
+        run: ctest --test-dir build --output-on-failure
+      - name: Prove ELF symbols
+        run: |
+          test -f build/XFS4.so
+          nm -D build/XFS4.so | grep -F 'infiltrator_filesystem_api_v2'
+          if nm -D build/XFS4.so | grep -E 'infiltrator_filesystem_.*_v1'; then
+            echo 'Retired V1 filesystem ABI leaked into XFS4.so' >&2
+            exit 1
+          fi
+      - name: Direct install has exactly one XFS4.so and its current manual
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          DESTDIR="$stage" cmake --install build
+          test "$(find "$stage" -type f | wc -l)" -eq 2
+          test -s "$stage/System/Filesystems/XFS4.so"
+          test -s "$stage/System/Resources/Documentation/Filesystem-XFS4.pdf"
+          test "$(head -c 5 "$stage/System/Resources/Documentation/Filesystem-XFS4.pdf")" = '%PDF-'
+          cmp build/Filesystem-XFS4.pdf "$stage/System/Resources/Documentation/Filesystem-XFS4.pdf"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XFS4-so
+          path: build/XFS4.so
+    if: ${{ ((github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository) }}

@@ -1,38 +1,11 @@
 # Filesystem-XFS4
 
-## Mandatory original operating-system compatibility
+The standalone `XFS4.so` Common V2 provider owns XFS version 4 (module ID `xfs4`, selector 4). XFS5 belongs to [Filesystem-XFS5](https://github.com/Infiltrator-Projects/Filesystem-XFS5). Both use the XFSB signature. The low four bits of the on-disk version select the provider.
 
-**Modern implementation; original filesystem behaviour; complete native compatibility.** This is a binding engineering requirement for this provider, not a claim that qualification is already complete.
+The reader handles classic metadata, directory and file extents, and clean internal logs. Hosted formatting creates four equal allocation groups, 4096-byte blocks, 512-byte sectors and inodes, an internal 64 MiB log, classic free space trees and v2 inodes. Use a power-of-two volume from 512 MiB through 16 GiB. The host may expose 512-byte or 4096-byte sectors. The default is 1 GiB.
 
-- The authoritative target is the original on-disk format and the original operating system(s) for each supported historical version and variant. Use original specifications, manuals, reference implementations and observed original-system behaviour; a modern driver or utility is an independent oracle, not a substitute for the original system.
-- Media created or modified by the Common V2 provider must be recognised and usable by the original system, and original-system media must be usable by the provider. Verify bidirectional creation, reading, writing, modification, remounting and native checking/repair wherever applicable. For non-file formats, apply the equivalent native lifecycle and semantics.
-- Preserve native signatures, structures, allocation rules, metadata, names, limits, feature flags, ordering, recovery semantics and variant boundaries. Implement every applicable original feature; do not invent unsupported features or silently substitute another format. Default to the original-compatible profile; later legitimate native variants must be explicitly selected where necessary.
-- Better algorithms, caching, memory management, indexing, allocation and defragmentation are encouraged only when their externally observable behaviour and resulting media remain fully compatible. No private on-disk journals, reserved-field markers, proprietary extensions or modernised format semantics. Do not consume reserved space contrary to original rules.
-- The production implementation remains the canonical Common V2 shared object; no kernel VFS/FUSE, external formatter or alternate production engine may substitute for it. External implementations may be used as independent test oracles only.
-- Qualification must include original-system interoperability on genuine hardware or an authentic original OS running in emulation/virtualisation, including both media origins, native limits and variants, and applicable native recovery/maintenance. Record OS/version, geometry, exact source revision, operations, evidence and limitations. Modern-tool exchange, internal tests, packaging, and publication are separate evidence; none alone establishes original-system parity. Never weaken tests or report unsupported operations as successful.
-- Treat any discovered incompatibility as a defect, even after a stable release. Keep implementation completion, original-system interoperability and release status distinct; explicitly record unverified scope and do not claim full compatibility before it is demonstrated.
+Offline changes, consistency checking and relocation require the verified four-group geometry, a shortform root and the supported extent layout. The writer requires exclusive durable access. Unsupported layouts cannot be edited. A marked interrupted relocation requires explicit recovery. BOOT uses the same module read-only.
 
+GitHub Actions runs Common V2 contract, lifecycle and interrupted-operation tests, reads independent `mkfs.xfs -m crc=0` images and checks the writer's media with `xfs_repair -n`. The package supplies one module and the technical manual.
 
-XFS version 4 — independent native InfiltratorOS Common V2 provider.
-
-## 1. Purpose and format scope
-
-Target the non-CRC version 4 metadata format: allocation groups, inode and free-space B+trees, extents, shortform/block/data directories and native log. Do not accept version 5 metadata as V4. Geometry and supported V4 feature combinations remain native modes.
-
-**Status: repository established; independent implementation pending.** The project has been separated architecturally from the [existing combined source repository](https://github.com/Infiltrator-Projects/Filesystem-XFS5). Its functionality and historical qualification are not automatically inherited by this repository. No local runtime, formatter, installable package or verified release is claimed.
-
-## 2. Implementation and integration contract
-
-The target is a native shared object exporting the canonical `infiltrator_filesystem_api_v2` through [Common V2](https://github.com/Infiltrator-Projects/Libraries). The proposed provider identity is `xfs4`; the compiled descriptor, package and consumer integration must agree before publication. Implement all applicable native namespace, data, metadata, allocation, formatting, checking, recovery and relocation operations through the canonical interface, with a freestanding read profile for BOOT. Unsupported native operations must be reported explicitly. Format recognition must not claim another provider's independently assigned format. Use bounded partition-relative host I/O; no Common V1, kernel VFS/FUSE, external formatter, worker protocol, fabricated allocation or success fallback.
-
-## 3. Source provenance and completion
-
-The extraction starting point is [XFS5: native/xfs_reader.c](https://github.com/Infiltrator-Projects/Filesystem-XFS5/blob/fe41bcf3ebc3f726075a9a3705873a2b11964189/native/xfs_reader.c). Preserve applicable inherited licences and notices; new project-authored code is GPL-3.0-or-later. Extract only the assigned format and retain its native variants. Validate against original-format references and independent media; record implementation completion separately from qualification. A historical combined-provider release is not a release of this provider.
-
-## 4. Build and release policy
-
-The intended release is a portable amd64 DEB and CPU-native source-first RUN; GitHub supplies the automatic source archive. Installation paths, technical documentation and build commands must be documented from the actual implementation once present. No package or BOOT support is currently asserted.
-
-## Technical reference
-
-[Native format layout and extraction reference](docs/XFS4-TECHNICAL-REFERENCE.md) — field offsets, allocation and mapping semantics, identification requirements and explicit qualification boundaries.
+The shared reader, packaging and test infrastructure were adapted from [Filesystem-XFS5 at c34e038](https://github.com/Infiltrator-Projects/Filesystem-XFS5/tree/c34e038d8ec6ef897ef5cef5c2acebf9ed2cd597). See the [XFS4 technical reference](docs/XFS4-TECHNICAL-REFERENCE.md) and [licence](LICENSE).
