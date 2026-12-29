@@ -3,6 +3,7 @@
  * checksum helpers. No path, fd, or staging operations are exposed; native hosted format uses Common V2.
  * Historical analysis and mutation code is compiled only for regression tests.
  */
+#include <infiltratr/filesystem_partition_provider_v2.h>
 #include <infiltratr/filesystem_module_v2.h>
 #include <infiltratr/filesystem_ro_sessions_v2.h>
 /* Strict Common V2 identity is retained even with native LTO and GC. */
@@ -631,9 +632,10 @@ static const IfsFsGroupHeaderV2 *query(uint32_t group, uint32_t lo, uint32_t hi)
 #endif
     return NULL;
 }
-static const IfsFsModuleApiV2 api = {
+static const IfsPartitionModuleV2 api = {
+    {
     .abi_version = IFS_FS_COMMON_ABI_V2,
-    .structure_bytes = sizeof(IfsFsModuleApiV2),
+    .structure_bytes = sizeof(IfsPartitionModuleV2),
     .format_id = "xfs4",
 #ifdef IFS_XFS_FIRMWARE
     .runtime_profiles = IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE,
@@ -647,8 +649,10 @@ static const IfsFsModuleApiV2 api = {
                       | IFS_FS_GROUP_BIT(IFS_FS_GROUP_DEFRAG) | IFS_FS_GROUP_BIT(IFS_FS_GROUP_ALLOCATION)
 #endif
                   ,
-    .query_group = query};
+    .query_group = query},
+    IFS_PARTITION_PROVIDER_V2
+};
 __attribute__((visibility("default"))) const IfsFsModuleApiV2 *infiltrator_filesystem_api_v2(void)
 {
-    return &api;
+    return &api.base;
 }
