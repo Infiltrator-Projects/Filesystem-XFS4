@@ -2,16 +2,17 @@
 /* Exclusive offline updates for a clean, single shortform directory and
  * one inode chunk. Reject any allocation not explained by the namespace,
  * the internal log, or the fixed AG metadata. No journal replay. */
-enum { X_INODES=64, X_FORK=100, X_EXTENTS=(512-X_FORK)/16,
+enum { X_INODES=64, X_FORK=100,
        X_MAX_RUNS=(FMT_BLOCK-16)/8 };
 
 typedef struct {
     uint32_t first,blocks,gap;
 } XMove;
 typedef struct {
-    uint8_t sb[512],inos[X_INODES][512];
+    uint8_t sb[512],inos[X_INODES*512];
+    uint32_t inode_bytes,first_inode;
     uint8_t group[FMT_AGS][4][FMT_BLOCK];
-    uint64_t live; /* Bit i identifies inode 64 + i, independently of directory order. */
+    uint64_t live; /* Bit i identifies first_inode + i, independent of directory order. */
     uint32_t count,dir_offset;
     uint8_t used[];
 } XEdit;
@@ -78,20 +79,21 @@ static int x_live(const XEdit *x,unsigned slot)
 
 /* The fork split is measured in eight-byte units from the end of the
  * inode core. Even an empty attribute fork reserves the tail. */
-static unsigned x_extent_limit(const uint8_t *ino)
+static unsigned x_extent_limit(const XEdit *x,const uint8_t *ino)
 {
-    return ino[82] ? (unsigned)ino[82]/2u : X_EXTENTS;
+    return ino[82] ? (unsigned)ino[82]/2u : (x->inode_bytes-X_FORK)/16u;
 }
 static int x_owners(const XfsReader *r,XEdit *x)
 {
     memset(x->used,0,r->blocks/8);
     for(uint32_t a=0;a<FMT_AGS;++a)
-        x_mark(x->used,a*r->ag_blocks,!a?16u:a==FMT_LOG_AG?8u+FMT_LOG_BLOCKS:8u);
+        x_mark(x->used,a*r->ag_blocks,!a?8u+X_INODES*x->inode_bytes/FMT_BLOCK:
+               a==FMT_LOG_AG?8u+FMT_LOG_BLOCKS:8u);
     for(uint32_t i=3;i<X_INODES;++i) {
         if(!x_live(x,i))continue;
-        const uint8_t *ino=x->inos[i];
+        const uint8_t *ino=x->inos+i*x->inode_bytes;
         uint32_t n=xfs_be32(ino+76),pos=0;
-        if(n>x_extent_limit(ino) || ino[5]!=2u || (xfs_be16(ino+2)&0170000u)!=0100000u ||
+        if(n>x_extent_limit(x,ino) || ino[5]!=2u || (xfs_be16(ino+2)&0170000u)!=0100000u ||
            xfs_be32(ino+16)!=1u || xfs_be16(ino+90))
             return IFS_FS_UNSUPPORTED;
         for(uint32_t j=0;j<n;++j){
@@ -126,7 +128,7 @@ static int x_groups(const XfsReader *r,XEdit *x)
         fmt_tree(cnt,"ABTC",a,base+2,r->uuid,0);
         fmt_tree(ibt,"IABT",a,base+3,r->uuid,a?0:1);
         if(!a){
-            xfs_put_be32(ibt+16,64u);
+            xfs_put_be32(ibt+16,x->first_inode);
             xfs_put_be32(ibt+20,available);
             xfs_put_be64(ibt+24,~x->live);
         }
@@ -152,7 +154,20 @@ static int x_groups(const XfsReader *r,XEdit *x)
         fmt_ag(g[0],x->sb,r->uuid,a,r->ag_blocks,count);
         uint8_t *agf=g[0]+512,*agi=g[0]+1024;
         xfs_put_be32(agf+56,longest);
-        if(!a){xfs_put_be32(agi+28,available);}
+        if(!a){
+            xfs_put_be32(agi+28,available);
+            xfs_put_be32(agi+32,x->first_inode);
+        }
+        if(x->inode_bytes==256u){
+            /* mkfs.xfs -m crc=0 starts the AGFL ring at slot 1.
+             * In AG 2 the log occupies block 4 through 4+logblocks-1,
+             * so its four reserved freelist blocks FOLLOW the log. */
+            uint8_t *fl=g[0]+1536;
+            xfs_put_be32(agf+40,1u);xfs_put_be32(agf+44,4u);
+            xfs_put_be32(fl,UINT32_MAX);
+            uint32_t first=a==FMT_LOG_AG?4u+FMT_LOG_BLOCKS:4u;
+            for(unsigned i=0;i<4;i++)xfs_put_be32(fl+4u*(1u+i),first+i);
+        }
     }
     xfs_put_be64(x->sb+136,available);
     xfs_put_be64(x->sb+144,total);
@@ -204,6 +219,29 @@ static int x_kernel_group(const XfsReader *r,unsigned ag,unsigned index,
     }
 
     if(ag){
+        /* mkfs writes its initial secondary superblocks before it
+         * allocates the realtime inodes and the first inode chunk.
+         * Only AG 1 and the last AG get the final root number. Prove
+         * that exact state, including the old free count, before
+         * comparing the three copies. Never use it as a repair mark. */
+        if(r->inode_bytes==256u && p[126] && !expected[126]){
+            uint8_t initial[512];
+            memcpy(initial,expected,512);
+            xfs_put_be64(initial+56,ag==2?UINT64_MAX:r->root);
+            xfs_put_be64(initial+64,UINT64_MAX);
+            xfs_put_be64(initial+72,UINT64_MAX);
+            xfs_put_be16(initial+100,0xb4a4u);
+            initial[126]=1;
+            xfs_put_be64(initial+128,0);xfs_put_be64(initial+136,0);
+            xfs_put_be64(initial+144,r->blocks-FMT_LOG_BLOCKS-4u*FMT_AGS);
+            xfs_put_be64(initial+160,0);xfs_put_be64(initial+168,0);
+            if(memcmp(initial,p,512))return IFS_FS_CORRUPT;
+            if(ag==2)xfs_put_be64(p+56,r->root);
+            if(ag==1)memcpy(replica,p,512);
+            else if(memcmp(replica,p,512))return IFS_FS_CORRUPT;
+            memcpy(p,expected,512);
+            return IFS_FS_OK;
+        }
         if(ag==1)memcpy(replica,p,512);
         else if(memcmp(replica,p,512))return IFS_FS_CORRUPT;
         if(xfs_be64(p+136)>61 || xfs_be64(p+144)>r->blocks-FMT_LOG_BLOCKS)
@@ -222,28 +260,33 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
     uint8_t *sb=x->sb;
     int rc=x_read(r,0,sb,512);
     if(rc)return rc;
+    const int compact=r->inode_bytes==256u;
+    if((!compact && r->inode_bytes!=512u) || (compact && !x_logged(r)))
+        return IFS_FS_UNSUPPORTED;
+    x->inode_bytes=r->inode_bytes;
+    x->first_inode=8u*FMT_BLOCK/x->inode_bytes;
     if(memcmp(sb,"XFSB",4) || xfs_be32(sb+4)!=FMT_BLOCK || xfs_be64(sb+8)!=r->blocks ||
        xfs_be64(sb+48)!=r->log_start || xfs_be64(sb+56)!=r->root ||
        xfs_be32(sb+84)!=r->ag_blocks || xfs_be32(sb+88)!=FMT_AGS ||
        xfs_be32(sb+96)!=FMT_LOG_BLOCKS || xfs_be16(sb+102)!=FMT_SECTOR ||
-       xfs_be16(sb+104)!=512 || xfs_be16(sb+106)!=8 || sb[120]!=12 ||
-       sb[121]!=9 || sb[122]!=9 || sb[123]!=3 || sb[124]!=r->ag_log ||
-       r->v5 || r->root!=64 || r->inode_bytes!=512 || r->sector_bytes!=512 ||
+       xfs_be16(sb+104)!=x->inode_bytes || xfs_be16(sb+106)!=FMT_BLOCK/x->inode_bytes || sb[120]!=12 ||
+       sb[121]!=9 || sb[122]!=(compact?8:9) || sb[123]!=(compact?4:3) || sb[124]!=r->ag_log ||
+       r->v5 || r->root!=x->first_inode || r->sector_bytes!=512 || r->dir_log ||
        r->block_bytes!=FMT_BLOCK || r->ag_blocks*4ull!=r->blocks ||
-       r->log_start!=2ull*r->ag_blocks+8 || r->log_blocks!=FMT_LOG_BLOCKS ||
+       r->log_start!=2ull*r->ag_blocks+(compact?4:8) || r->log_blocks!=FMT_LOG_BLOCKS ||
        (xfs_be16(sb+100)!=0xb4a4u &&
         !(x_logged(r)&&xfs_be16(sb+100)==0xb4b4u)) || sb[126]!=(full==2) || xfs_be64(sb+128)!=64 ||
-       xfs_be64(sb+64)!=65 || xfs_be64(sb+72)!=66 || xfs_be64(sb+16) ||
+       xfs_be64(sb+64)!=r->root+1 || xfs_be64(sb+72)!=r->root+2 || xfs_be64(sb+16) ||
        xfs_be32(sb+180)!=2u || xfs_be32(sb+200)!=0x28au || xfs_be32(sb+204)!=0x28au ||
        xfs_be64(sb+208) || xfs_be64(sb+216) || xfs_be64(sb+224) ||
        xfs_be64(sb+232) || xfs_be64(sb+240) ||
        memcmp(sb+32,r->uuid,16))return IFS_FS_UNSUPPORTED;
-    if((rc=x_log(r,full)) || (rc=x_read(r,8,x->inos,sizeof(x->inos))))return rc;
-    const uint8_t *root=x->inos[0],*dir=root+X_FORK;
+    if((rc=x_log(r,full)) || (rc=x_read(r,8,x->inos,X_INODES*x->inode_bytes)))return rc;
+    const uint8_t *root=x->inos,*dir=root+X_FORK;
     uint64_t bytes=xfs_be64(root+56);
     if(root[5]!=1 || (xfs_be16(root+2)&0170000u)!=0040000u ||
        xfs_be32(root+16)!=2 || xfs_be64(root+64) || xfs_be32(root+76) ||
-       bytes<6 || bytes>512-X_FORK || dir[1] || xfs_be32(dir+2)!=64 ||
+       bytes<6 || bytes>x->inode_bytes-X_FORK || dir[1] || xfs_be32(dir+2)!=x->first_inode ||
        dir[0]>61)return IFS_FS_UNSUPPORTED;
     x->count=dir[0];
     x->live=UINT64_C(7); /* root, realtime bitmap and summary */
@@ -257,9 +300,9 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
            dir[at+3+len]!=1 || memchr(dir+at+3,0,len) || memchr(dir+at+3,'/',len))
             return IFS_FS_CORRUPT;
         uint32_t number=xfs_be32(dir+at+4+len);
-        if(number<67u || number>=64u+X_INODES || x_live(x,number-64u))
+        if(number<x->first_inode+3u || number>=x->first_inode+X_INODES || x_live(x,number-x->first_inode))
             return IFS_FS_CORRUPT;
-        x->live|=UINT64_C(1)<<(number-64u);
+        x->live|=UINT64_C(1)<<(number-x->first_inode);
         x->dir_offset=offset;
         const uint8_t *name=dir+at+3;
         if((len==1 && name[0]=='.') || (len==2 && !memcmp(name,"..",2)))
@@ -272,7 +315,7 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
     }
     if(at!=bytes)return IFS_FS_CORRUPT;
     for(uint32_t i=0;i<X_INODES;i++){
-        const uint8_t *ino=x->inos[i];
+        const uint8_t *ino=x->inos+i*x->inode_bytes;
         if(xfs_be16(ino)!=0x494e || ino[4]!=2 || xfs_be16(ino+80) ||
            xfs_be32(ino+96)!=UINT32_MAX)
             return IFS_FS_CORRUPT;
@@ -281,8 +324,8 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
         if(ino[82]){
             unsigned split=8u*ino[82];
             if(!x_logged(r) || !(xfs_be16(sb+100)&0x10u) || i<3 ||
-               !x_live(x,i) || ino[83]!=2 || split<16 || split>512-X_FORK-16 ||
-               xfs_be32(ino+76)>x_extent_limit(ino))return IFS_FS_UNSUPPORTED;
+               !x_live(x,i) || ino[83]!=2 || split<16 || split>x->inode_bytes-X_FORK-16 ||
+               xfs_be32(ino+76)>x_extent_limit(x,ino))return IFS_FS_UNSUPPORTED;
         }
         if(!x_live(x,i) && (xfs_be16(ino+2) || xfs_be32(ino+16) ||
            xfs_be64(ino+56) || xfs_be64(ino+64) || xfs_be32(ino+76) ||
@@ -351,13 +394,13 @@ static int x_find(const XEdit *x,const char *path,uint32_t *index)
 {
     if(!path || *path!='/' || !path[1] || strchr(path+1,'/') ||
        !strcmp(path,"/.") || !strcmp(path,"/.."))return IFS_FS_INVALID;
-    const uint8_t *dir=x->inos[0]+X_FORK;
+    const uint8_t *dir=x->inos+X_FORK;
     size_t n=strlen(path+1);
     if(n>255u)return IFS_FS_INVALID;
     uint32_t at=6;
     for(unsigned i=0;i<x->count;i++){
         if(n==dir[at] && !memcmp(dir+at+3,path+1,n)){
-            *index=xfs_be32(dir+at+4+n)-64u;
+            *index=xfs_be32(dir+at+4+n)-x->first_inode;
             return IFS_FS_OK;
         }
         at+=8u+dir[at];
@@ -449,7 +492,7 @@ static int x_publish(Mount *m,XEdit *x)
      * copies too. Interrupted namespace mutations remain offline-only. */
     if((rc=fmt_write(&r->host,0,mark,512)) ||
        (m->plan && (rc=x_write_copies(r,mark))) || (rc=x_sync(r)))return rc;
-    if((rc=fmt_write(&r->host,8u*FMT_BLOCK,x->inos,sizeof(x->inos))) ||
+    if((rc=fmt_write(&r->host,8u*FMT_BLOCK,x->inos,X_INODES*x->inode_bytes)) ||
        (rc=x_sync(r)))return rc;
     for(unsigned a=0;a<FMT_AGS;a++) {
         uint32_t skip=(a&&!m->plan)?0:512;
@@ -478,10 +521,10 @@ static int x_create_impl(Mount *m,const char *path,uint32_t type)
     rc=x_find(x,path,&id);
     if(!rc)rc=IFS_FS_EXISTS;
     if(rc!=IFS_FS_NOT_FOUND)goto done;
-    uint8_t *root=x->inos[0],*dir=root+X_FORK;
+    uint8_t *root=x->inos,*dir=root+X_FORK;
     size_t len=strlen(path+1);
     uint32_t at=(uint32_t)xfs_be64(root+56);
-    if(at+8+len>512-X_FORK || x->count==61 ||
+    if(at+8+len>x->inode_bytes-X_FORK || x->count==61 ||
        x->dir_offset+((len+19u)&~7u)+8u*(x->count+4u)>FMT_BLOCK){
         rc=IFS_FS_NO_SPACE;goto done;
     }
@@ -489,7 +532,7 @@ static int x_create_impl(Mount *m,const char *path,uint32_t type)
     if(id==X_INODES){rc=IFS_FS_CORRUPT;goto done;}
     x->live|=UINT64_C(1)<<id;
     ++x->count;
-    uint8_t *ino=x->inos[id];
+    uint8_t *ino=x->inos+id*x->inode_bytes;
     xfs_put_be16(ino+2,0100644u);xfs_put_be32(ino+16,1u);
     ino[5]=2;ino[83]=2;
     if(r->host.realtime_ns) {
@@ -504,15 +547,15 @@ static int x_create_impl(Mount *m,const char *path,uint32_t type)
     xfs_put_be16(dir+at+1,x->dir_offset);
     memcpy(dir+at+3,path+1,len);
     dir[at+3+len]=1;
-    xfs_put_be32(dir+at+4+len,64u+id);xfs_put_be64(root+56,at+8+len);
+    xfs_put_be32(dir+at+4+len,x->first_inode+id);xfs_put_be64(root+56,at+8+len);
     rc=x_publish(m,x);
 done:
     x_drop(r,x);return rc;
 }
 
-static void x_repoint(uint8_t *ino,uint32_t base,uint32_t len)
+static void x_repoint(const XEdit *x,uint8_t *ino,uint32_t base,uint32_t len)
 {
-    memset(ino+X_FORK,0,ino[82]?8u*ino[82]:512u-X_FORK);
+    memset(ino+X_FORK,0,ino[82]?8u*ino[82]:x->inode_bytes-X_FORK);
     xfs_put_be32(ino+76,1);x_set(ino+X_FORK,0,base,len);
 }
 static int x_copy(const XfsReader *r,const uint8_t *ino,uint32_t base,uint32_t blocks,
@@ -564,13 +607,13 @@ static int x_write_impl(Mount *m,const char *path,uint64_t off,const void *data,
     if((rc=x_load(r,&x,0)))return rc;
     uint32_t idx=0;
     if((rc=x_find(x,path,&idx)) || !size)goto done;
-    uint8_t *ino=x->inos[idx];
+    uint8_t *ino=x->inos+idx*x->inode_bytes;
     uint64_t old=xfs_be64(ino+56);
     if(off>old || off+size>r->host.volume_bytes){rc=IFS_FS_INVALID;goto done;}
     uint64_t end=off+size>old?off+size:old;
     uint32_t total=(uint32_t)((end+FMT_BLOCK-1u)/FMT_BLOCK);
     uint32_t records=xfs_be32(ino+76);
-    uint32_t skip=off==old && !(off%FMT_BLOCK) && records<x_extent_limit(ino)?
+    uint32_t skip=off==old && !(off%FMT_BLOCK) && records<x_extent_limit(x,ino)?
                   (uint32_t)(off/FMT_BLOCK):0;
     uint32_t need=total-skip,base=0;
     if((rc=x_run(r,x->used,need,&base)) ||
@@ -583,7 +626,7 @@ static int x_write_impl(Mount *m,const char *path,uint64_t off,const void *data,
             x_set(last+16,skip,base,need);
             xfs_put_be32(ino+76,records+1);
         }
-    }else x_repoint(ino,base,total);
+    }else x_repoint(x,ino,base,total);
     xfs_put_be64(ino+56,end);xfs_put_be64(ino+64,total);
     if(r->host.realtime_ns) {
         uint64_t t=r->host.realtime_ns(r->host.context)/1000000000u;
@@ -636,7 +679,7 @@ static int x_plan_impl(Mount *m,const char *path,uint32_t policy,void **out)
     if(strcmp(path,"/") && (rc=x_find(x,path,&selected)))goto fail;
     for(unsigned i=3;i<X_INODES;i++) {
         if(!x_live(x,i))continue;
-        uint8_t *ino=x->inos[i];
+        uint8_t *ino=x->inos+i*x->inode_bytes;
         uint32_t blocks=(uint32_t)xfs_be64(ino+64);
         if(!blocks || (selected && i!=selected))continue;
         uint32_t gap=policy?(blocks+9u)/10u:0u;
@@ -696,9 +739,9 @@ static int x_execute_impl(Mount *m,void *token,uint64_t *moved)
         if(!x_live(x,i))continue;
         XMove f=m->plan->move[i];
         if(!f.blocks)continue;
-        uint8_t *ino=x->inos[i];
+        uint8_t *ino=x->inos+i*x->inode_bytes;
         if((rc=x_copy(r,ino,f.first,f.blocks,0,0,NULL,0)))return rc;
-        x_repoint(ino,f.first,f.blocks);
+        x_repoint(x,ino,f.first,f.blocks);
         total+=xfs_be64(ino+56);
     }
     if(total && (rc=x_publish(m,x)))return rc;
@@ -725,7 +768,7 @@ static int x_verify(void *h,void *token)
         if(!x_live(x,i))continue;
         XMove f=m->plan->move[i];
         if(!f.first && !f.gap)continue;
-        const uint8_t *ino=x->inos[i];
+        const uint8_t *ino=x->inos+i*x->inode_bytes;
         uint32_t first=x_phys(ino+X_FORK),n=x_length(ino+X_FORK);
         if(xfs_be32(ino+76)!=1 || (f.first && first!=f.first) ||
            !x_free_span(m->reader,x->used,first+n,f.gap))rc=IFS_FS_CORRUPT;
@@ -745,30 +788,30 @@ static void x_free_plan(void *h,void *token)
  * a name frees only its own slot and advances only its generation. */
 static int x_directory_edit(const XfsReader *r,XEdit *x,uint32_t id,const char *to)
 {
-    uint8_t *root=x->inos[0],*dir=root+X_FORK,temp[512-X_FORK]={0};
+    uint8_t *root=x->inos,*dir=root+X_FORK,temp[512-X_FORK]={0};
     uint32_t src=6,at=6,offset=48;
     (void)r;
     memcpy(temp,dir,6);
     for(uint32_t j=0;j<x->count;j++){
         const uint8_t *e=dir+src;src+=8u+e[0];
-        uint32_t i=xfs_be32(e+4u+e[0])-64u;
+        uint32_t i=xfs_be32(e+4u+e[0])-x->first_inode;
         if(i==id&&!to)continue;
         uint32_t n=i==id?(uint32_t)strlen(to+1):e[0];
-        if(at+8u+n>sizeof(temp))return IFS_FS_NO_SPACE;
+        if(at+8u+n>x->inode_bytes-X_FORK)return IFS_FS_NO_SPACE;
         temp[at]=(uint8_t)n;xfs_put_be16(temp+at+1,offset);
         memcpy(temp+at+3,i==id?(const uint8_t *)to+1:e+3,n);
-        temp[at+3+n]=1;xfs_put_be32(temp+at+4+n,64u+i);
+        temp[at+3+n]=1;xfs_put_be32(temp+at+4+n,x->first_inode+i);
         at+=8u+n;offset+=(n+19u)&~7u;
     }
     if(!to){
         --x->count;
         x->live&=~(UINT64_C(1)<<id);
-        uint8_t *ino=x->inos[id];
+        uint8_t *ino=x->inos+id*x->inode_bytes;
         uint32_t generation=xfs_be32(ino+92);
-        memset(ino,0,512);xfs_put_be16(ino,0x494eu);ino[4]=2;ino[5]=2;ino[83]=2;
+        memset(ino,0,x->inode_bytes);xfs_put_be16(ino,0x494eu);ino[4]=2;ino[5]=2;ino[83]=2;
         xfs_put_be32(ino+92,generation+1u);xfs_put_be32(ino+96,UINT32_MAX);
     }
-    temp[0]=(uint8_t)x->count;memcpy(dir,temp,sizeof(temp));xfs_put_be64(root+56,at);
+    temp[0]=(uint8_t)x->count;memcpy(dir,temp,x->inode_bytes-X_FORK);xfs_put_be64(root+56,at);
     return IFS_FS_OK;
 }
 static int x_edit(Mount *m,const char *path,const char *to,uint64_t size,unsigned op)
@@ -778,7 +821,7 @@ static int x_edit(Mount *m,const char *path,const char *to,uint64_t size,unsigne
     const XfsReader *r=m->reader;
     XEdit *x=NULL;if((rc=x_load(r,&x,0)))return rc;
     uint32_t id=0;if((rc=x_find(x,path,&id)))goto done;
-    uint8_t *ino=x->inos[id];
+    uint8_t *ino=x->inos+id*x->inode_bytes;
     if(op==IFS_FS_CORE_TRUNCATE){
         if(size>r->host.volume_bytes){rc=IFS_FS_NO_SPACE;goto done;}
         uint64_t old=xfs_be64(ino+56);if(size==old)goto done;
@@ -787,7 +830,7 @@ static int x_edit(Mount *m,const char *path,const char *to,uint64_t size,unsigne
             uint32_t base=0;
             if((rc=x_run(r,x->used,total,&base))||
                (rc=x_copy(r,ino,base,total,0,0,NULL,0)))goto done;
-            x_repoint(ino,base,total);
+            x_repoint(x,ino,base,total);
         }else{
             uint32_t used=0,pos=0;
             for(uint32_t j=0;j<xfs_be32(ino+76);j++){
@@ -806,7 +849,7 @@ static int x_edit(Mount *m,const char *path,const char *to,uint64_t size,unsigne
             if(rc!=IFS_FS_NOT_FOUND)goto done;
         }
         if((rc=x_directory_edit(r,x,id,to)))goto done;
-        ino=x->inos[0];
+        ino=x->inos;
     }
     if(r->host.realtime_ns){
         uint64_t t=r->host.realtime_ns(r->host.context)/1000000000u;

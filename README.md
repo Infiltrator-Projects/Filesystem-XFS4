@@ -19,3 +19,7 @@ The release check uses disposable images, Linux file creation, an offline replac
 ## Offline inode identity
 
 Within the single inode chunk, shortform directory entries can refer to live regular files in any slot order. Removing a file leaves surviving inode numbers and generations intact. A new file can reuse the freed slot. The writer checks for duplicate references, verifies the free mask against the inode tree and limits inline extent records to the data fork when an empty attribute fork is present. This does not add support for additional inode chunks or nonempty attribute forks.
+
+## Classic 256-byte inodes
+
+The offline editor also accepts a clean Linux unmount on an independently created four-group `mkfs.xfs -m crc=0` volume with 256-byte inodes, a 64 MiB internal log at AG 2 block 4, root inode 128 and a single inode chunk. The 16 KiB chunk, allocation-group freelists, old formatter backups and live file ownership are checked before any write. The editor preserves the inode width and does not move the log. Other metadata arrangements remain outside the writable profile. The release check requires writes originating in Linux and in the provider, Linux remounts, BOOT readback, preservation of the untouched file, rejection of an inconsistent backup and a read-only `xfs_repair` check.

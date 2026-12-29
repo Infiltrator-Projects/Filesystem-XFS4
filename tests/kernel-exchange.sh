@@ -13,6 +13,7 @@ cp "$module" "$out/$id/"
 sha256sum "$module"
 common=$PWD/exchange-headers/include
 cd exchange-boot
+exchange=$PWD
 cc -std=c11 -O2 -Wall -Wextra -Werror -I"$common" tests/released_media.c -o "$out/create" -ldl
 cc -std=c11 -O2 -Wall -Wextra -Werror -I"$common" -fno-tree-loop-distribute-patterns \
     tests/common_v2_media_test.c src/core/common_v2_{elf,module,memory}.c -o "$out/check"
@@ -75,6 +76,54 @@ PY
         cmp "$damage.img" "$damage-back.img"
         echo "KERNEL_DAMAGE_REFUSAL_PASS $id $damage"
     done
+    # A separately formatted V4 image has a 16 KiB inode chunk. Its
+    # first data block can immediately follow the last 256-byte inode.
+    rmdir mnt
+    cd "$exchange"
+    bash tests/native/linux.sh "$out" "$id" native
+    cd "$out/media"
+    test "$(od -An --endian=big -tu2 -j104 -N2 native.img)" -eq 256
+    "$out/create" --exchange native.img "$module" "$id" 4096 compact.img \
+        /PROOF.BIN driver.bin /NEW.BIN created.bin
+    "$out/check" "$module" "$id" compact.img driver.bin /PROOF.BIN 4096
+    "$out/check" "$module" "$id" compact.img keep.bin /KEEP.BIN 4096
+    "$out/check" "$module" "$id" compact.img created.bin /NEW.BIN 4096
+    xfs_repair -n -f compact.img
+    python3 - <<'PY'
+from struct import unpack_from
+with open("native.img", "rb") as src, open("compact.img", "rb") as dst:
+    sb = src.read(512)
+    assert unpack_from(">Q", sb, 56)[0] == 128
+    # The unrelated file and its original physical blocks must survive.
+    for f in (src, dst):
+        f.seek(132 * 256)
+    before = src.read(256)
+    assert before == dst.read(256)
+    at = (unpack_from(">Q", before, 108)[0] >> 21) * 4096
+    size = unpack_from(">Q", before, 56)[0]
+    assert 0 < size < 65536
+    src.seek(at)
+    dst.seek(at)
+    assert src.read(size) == dst.read(size) == open("keep.bin", "rb").read()
+PY
+    cp --sparse=always native.img bad-replica.img
+    # The middle backup has no final root number. A plausible but
+    # incorrect inode reference must never be treated as that sentinel.
+    python3 - <<'PY'
+from struct import unpack_from
+with open("bad-replica.img", "r+b") as image:
+    ag = unpack_from(">I", image.read(512), 84)[0]
+    image.seek(2 * ag * 4096 + 56)
+    image.write((129).to_bytes(8, "big"))
+PY
+    if "$out/create" --exchange bad-replica.img "$module" "$id" 512 refused.img \
+            /PROOF.BIN driver.bin /NEW.BIN created.bin > refusal.log 2>&1; then
+        echo "::error::Accepted inconsistent mkfs backup"
+        exit 1
+    fi
+    grep -Eq 'FAILED:mount:-(3|8):0' refusal.log
+    cmp bad-replica.img refused.img
+    echo "XFS4 native 256-byte inode preservation and backup refusal PASS"
     exit 0
 fi
 if mountpoint -q "$out/media/mnt"; then exit 1; fi
