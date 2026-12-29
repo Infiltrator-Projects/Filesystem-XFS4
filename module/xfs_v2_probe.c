@@ -3,7 +3,7 @@
  * checksum helpers. No path, fd, or staging operations are exposed; native hosted format uses Common V2.
  * Historical analysis and mutation code is compiled only for regression tests.
  */
-#include <infiltratr/filesystem_partition_provider_v2.h>
+#include "filesystem_partition_provider_v2.h"
 #include <infiltratr/filesystem_module_v2.h>
 #include <infiltratr/filesystem_ro_sessions_v2.h>
 /* Strict Common V2 identity is retained even with native LTO and GC. */
