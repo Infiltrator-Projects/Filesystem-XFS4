@@ -11,6 +11,7 @@ typedef struct {
 typedef struct {
     uint8_t sb[512],inos[X_INODES][512];
     uint8_t group[FMT_AGS][4][FMT_BLOCK];
+    uint64_t live; /* Bit i identifies inode 64 + i, independently of directory order. */
     uint32_t count,dir_offset;
     uint8_t used[];
 } XEdit;
@@ -70,15 +71,27 @@ static void x_set(uint8_t *rec,uint32_t logical,uint32_t first,uint32_t blocks)
     xfs_put_be64(rec,(uint64_t)logical<<9);
     xfs_put_be64(rec+8,((uint64_t)first<<21)|blocks);
 }
+static int x_live(const XEdit *x,unsigned slot)
+{
+    return (int)((x->live>>slot)&1u);
+}
+
+/* The fork split is measured in eight-byte units from the end of the
+ * inode core. Even an empty attribute fork reserves the tail. */
+static unsigned x_extent_limit(const uint8_t *ino)
+{
+    return ino[82] ? (unsigned)ino[82]/2u : X_EXTENTS;
+}
 static int x_owners(const XfsReader *r,XEdit *x)
 {
     memset(x->used,0,r->blocks/8);
     for(uint32_t a=0;a<FMT_AGS;++a)
         x_mark(x->used,a*r->ag_blocks,!a?16u:a==FMT_LOG_AG?8u+FMT_LOG_BLOCKS:8u);
-    for(uint32_t i=3;i<3+x->count;++i) {
+    for(uint32_t i=3;i<X_INODES;++i) {
+        if(!x_live(x,i))continue;
         const uint8_t *ino=x->inos[i];
         uint32_t n=xfs_be32(ino+76),pos=0;
-        if(n>X_EXTENTS || ino[5]!=2u || (xfs_be16(ino+2)&0170000u)!=0100000u ||
+        if(n>x_extent_limit(ino) || ino[5]!=2u || (xfs_be16(ino+2)&0170000u)!=0100000u ||
            xfs_be32(ino+16)!=1u || xfs_be16(ino+90))
             return IFS_FS_UNSUPPORTED;
         for(uint32_t j=0;j<n;++j){
@@ -115,7 +128,7 @@ static int x_groups(const XfsReader *r,XEdit *x)
         if(!a){
             xfs_put_be32(ibt+16,64u);
             xfs_put_be32(ibt+20,available);
-            xfs_put_be64(ibt+24,available?UINT64_MAX<<(3+x->count):0);
+            xfs_put_be64(ibt+24,~x->live);
         }
         uint32_t count=0,n=0,longest=0;
         for(uint32_t i=0;i<r->ag_blocks;) {
@@ -233,21 +246,28 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
        bytes<6 || bytes>512-X_FORK || dir[1] || xfs_be32(dir+2)!=64 ||
        dir[0]>61)return IFS_FS_UNSUPPORTED;
     x->count=dir[0];
+    x->live=UINT64_C(7); /* root, realtime bitmap and summary */
     x->dir_offset=48;
     uint32_t at=6;
     for(uint32_t i=0;i<x->count;++i) {
         if(at+8>bytes)return IFS_FS_CORRUPT;
         uint32_t len=dir[at];
-        if(!len || at+8+len>bytes || xfs_be16(dir+at+1)!=x->dir_offset ||
-           dir[at+3+len]!=1 || xfs_be32(dir+at+4+len)!=67+i ||
-           memchr(dir+at+3,0,len) || memchr(dir+at+3,'/',len))
+        unsigned offset=xfs_be16(dir+at+1);
+        if(!len || at+8+len>bytes || offset<x->dir_offset || (offset&7u) ||
+           dir[at+3+len]!=1 || memchr(dir+at+3,0,len) || memchr(dir+at+3,'/',len))
             return IFS_FS_CORRUPT;
+        uint32_t number=xfs_be32(dir+at+4+len);
+        if(number<67u || number>=64u+X_INODES || x_live(x,number-64u))
+            return IFS_FS_CORRUPT;
+        x->live|=UINT64_C(1)<<(number-64u);
+        x->dir_offset=offset;
         const uint8_t *name=dir+at+3;
         if((len==1 && name[0]=='.') || (len==2 && !memcmp(name,"..",2)))
             return IFS_FS_CORRUPT;
         for(uint32_t prev=6;prev<at;prev+=8u+dir[prev])
             if(dir[prev]==len && !memcmp(dir+prev+3,name,len))return IFS_FS_CORRUPT;
         x->dir_offset+=(len+19u)&~7u;
+        if(x->dir_offset+8u*(x->count+3u)>FMT_BLOCK)return IFS_FS_CORRUPT;
         at+=8+len;
     }
     if(at!=bytes)return IFS_FS_CORRUPT;
@@ -261,10 +281,10 @@ static int x_scan(const XfsReader *r,XEdit *x,int full)
         if(ino[82]){
             unsigned split=8u*ino[82];
             if(!x_logged(r) || !(xfs_be16(sb+100)&0x10u) || i<3 ||
-               i>=3+x->count || ino[83]!=2 || split<16 || split>512-X_FORK-16 ||
-               xfs_be32(ino+76)>split/16u)return IFS_FS_UNSUPPORTED;
+               !x_live(x,i) || ino[83]!=2 || split<16 || split>512-X_FORK-16 ||
+               xfs_be32(ino+76)>x_extent_limit(ino))return IFS_FS_UNSUPPORTED;
         }
-        if(i>=3+x->count && (xfs_be16(ino+2) || xfs_be32(ino+16) ||
+        if(!x_live(x,i) && (xfs_be16(ino+2) || xfs_be32(ino+16) ||
            xfs_be64(ino+56) || xfs_be64(ino+64) || xfs_be32(ino+76) ||
            xfs_be16(ino+90)))return IFS_FS_CORRUPT;
         if((i==1 || i==2) && (xfs_be64(ino+56) || xfs_be64(ino+64) ||
@@ -336,7 +356,10 @@ static int x_find(const XEdit *x,const char *path,uint32_t *index)
     if(n>255u)return IFS_FS_INVALID;
     uint32_t at=6;
     for(unsigned i=0;i<x->count;i++){
-        if(n==dir[at] && !memcmp(dir+at+3,path+1,n)){*index=i+3;return IFS_FS_OK;}
+        if(n==dir[at] && !memcmp(dir+at+3,path+1,n)){
+            *index=xfs_be32(dir+at+4+n)-64u;
+            return IFS_FS_OK;
+        }
         at+=8u+dir[at];
     }
     return IFS_FS_NOT_FOUND;
@@ -458,8 +481,14 @@ static int x_create_impl(Mount *m,const char *path,uint32_t type)
     uint8_t *root=x->inos[0],*dir=root+X_FORK;
     size_t len=strlen(path+1);
     uint32_t at=(uint32_t)xfs_be64(root+56);
-    if(at+8+len>512-X_FORK || x->count==61){rc=IFS_FS_NO_SPACE;goto done;}
-    id=3+x->count++;
+    if(at+8+len>512-X_FORK || x->count==61 ||
+       x->dir_offset+((len+19u)&~7u)+8u*(x->count+4u)>FMT_BLOCK){
+        rc=IFS_FS_NO_SPACE;goto done;
+    }
+    for(id=3;id<X_INODES && x_live(x,id);++id){}
+    if(id==X_INODES){rc=IFS_FS_CORRUPT;goto done;}
+    x->live|=UINT64_C(1)<<id;
+    ++x->count;
     uint8_t *ino=x->inos[id];
     xfs_put_be16(ino+2,0100644u);xfs_put_be32(ino+16,1u);
     ino[5]=2;ino[83]=2;
@@ -541,7 +570,7 @@ static int x_write_impl(Mount *m,const char *path,uint64_t off,const void *data,
     uint64_t end=off+size>old?off+size:old;
     uint32_t total=(uint32_t)((end+FMT_BLOCK-1u)/FMT_BLOCK);
     uint32_t records=xfs_be32(ino+76);
-    uint32_t skip=off==old && !(off%FMT_BLOCK) && records<X_EXTENTS?
+    uint32_t skip=off==old && !(off%FMT_BLOCK) && records<x_extent_limit(ino)?
                   (uint32_t)(off/FMT_BLOCK):0;
     uint32_t need=total-skip,base=0;
     if((rc=x_run(r,x->used,need,&base)) ||
@@ -605,7 +634,8 @@ static int x_plan_impl(Mount *m,const char *path,uint32_t policy,void **out)
     memset(p,0,sizeof(*p));p->edit=x;
     uint32_t selected=0;
     if(strcmp(path,"/") && (rc=x_find(x,path,&selected)))goto fail;
-    for(unsigned i=3;i<3+x->count;i++) {
+    for(unsigned i=3;i<X_INODES;i++) {
+        if(!x_live(x,i))continue;
         uint8_t *ino=x->inos[i];
         uint32_t blocks=(uint32_t)xfs_be64(ino+64);
         if(!blocks || (selected && i!=selected))continue;
@@ -616,7 +646,8 @@ static int x_plan_impl(Mount *m,const char *path,uint32_t policy,void **out)
             p->move[i].gap=gap;
         }else p->move[i]=(XMove){0,blocks,gap};
     }
-    for(unsigned i=3;i<3+x->count;i++) {
+    for(unsigned i=3;i<X_INODES;i++) {
+        if(!x_live(x,i))continue;
         XMove *f=p->move+i;
         if(f->blocks && ((rc=x_run(r,x->used,f->blocks+f->gap,&f->first)) ||
            (rc=x_mark(x->used,f->first,f->blocks+f->gap))))goto fail;
@@ -661,7 +692,8 @@ static int x_execute_impl(Mount *m,void *token,uint64_t *moved)
     if((rc=x_current(r,x)))return rc;
     uint64_t total=0;
     m->plan->state=-1;
-    for(unsigned i=3;i<3+x->count;i++) {
+    for(unsigned i=3;i<X_INODES;i++) {
+        if(!x_live(x,i))continue;
         XMove f=m->plan->move[i];
         if(!f.blocks)continue;
         uint8_t *ino=x->inos[i];
@@ -689,7 +721,8 @@ static int x_verify(void *h,void *token)
     if(!x_match(m,token) || m->plan->state!=1)return finished(m,IFS_FS_INVALID);
     XEdit *x=m->plan->edit;
     int rc=x_current(m->reader,x);
-    for(unsigned i=3;!rc && i<3+x->count;i++) {
+    for(unsigned i=3;!rc && i<X_INODES;i++) {
+        if(!x_live(x,i))continue;
         XMove f=m->plan->move[i];
         if(!f.first && !f.gap)continue;
         const uint8_t *ino=x->inos[i];
@@ -708,30 +741,29 @@ static void x_free_plan(void *h,void *token)
     }
 }
 
-/* The shortform directory and inobt use a compact inode prefix.
- * Keep the directory offsets and inode self-addresses in sync with it. */
+/* Repack directory entries, never the inodes they reference. Removing
+ * a name frees only its own slot and advances only its generation. */
 static int x_directory_edit(const XfsReader *r,XEdit *x,uint32_t id,const char *to)
 {
     uint8_t *root=x->inos[0],*dir=root+X_FORK,temp[512-X_FORK]={0};
     uint32_t src=6,at=6,offset=48;
     (void)r;
     memcpy(temp,dir,6);
-    for(uint32_t i=3;i<x->count+3;i++){
+    for(uint32_t j=0;j<x->count;j++){
         const uint8_t *e=dir+src;src+=8u+e[0];
+        uint32_t i=xfs_be32(e+4u+e[0])-64u;
         if(i==id&&!to)continue;
         uint32_t n=i==id?(uint32_t)strlen(to+1):e[0];
         if(at+8u+n>sizeof(temp))return IFS_FS_NO_SPACE;
-        uint32_t slot=(!to&&i>id)?i-1u:i;
         temp[at]=(uint8_t)n;xfs_put_be16(temp+at+1,offset);
         memcpy(temp+at+3,i==id?(const uint8_t *)to+1:e+3,n);
-        temp[at+3+n]=1;xfs_put_be32(temp+at+4+n,64u+slot);
-        if(slot!=i){
-            memcpy(x->inos[slot],x->inos[i],512);
-        }
+        temp[at+3+n]=1;xfs_put_be32(temp+at+4+n,64u+i);
         at+=8u+n;offset+=(n+19u)&~7u;
     }
     if(!to){
-        uint32_t last=2u+x->count--;uint8_t *ino=x->inos[last];
+        --x->count;
+        x->live&=~(UINT64_C(1)<<id);
+        uint8_t *ino=x->inos[id];
         uint32_t generation=xfs_be32(ino+92);
         memset(ino,0,512);xfs_put_be16(ino,0x494eu);ino[4]=2;ino[5]=2;ino[83]=2;
         xfs_put_be32(ino+92,generation+1u);xfs_put_be32(ino+96,UINT32_MAX);

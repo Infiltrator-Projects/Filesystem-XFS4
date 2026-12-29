@@ -15,3 +15,7 @@ The shared reader, packaging and test infrastructure were adapted from [Filesyst
 The offline writer accepts a clean Linux unmount on provider-created XFS4 volumes within the four-group, shortform-root profile. It verifies the last unmount record, compares all three backup superblocks, and checks the active counters against file extents and both free-space trees. A regular file can have an empty extent-format attribute fork. Nonempty attributes, replay and general updates to arbitrary mkfs.xfs images are outside this profile.
 
 The release check uses disposable images, Linux file creation, an offline replacement and a second Linux mount. It also tests a 4 KiB host transfer, xfs_repair in read-only mode and write refusal on damaged copies.
+
+## Offline inode identity
+
+Within the single inode chunk, shortform directory entries can refer to live regular files in any slot order. Removing a file leaves surviving inode numbers and generations intact. A new file can reuse the freed slot. The writer checks for duplicate references, verifies the free mask against the inode tree and limits inline extent records to the data fork when an empty attribute fork is present. This does not add support for additional inode chunks or nonempty attribute forks.

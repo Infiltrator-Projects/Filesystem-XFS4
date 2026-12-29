@@ -186,6 +186,31 @@ int main(int argc,char **argv)
         defrag->release_plan(mount,plan);
         CHECK(defrag->execute(mount,plan,&moved)==IFS_FS_INVALID);
     }
+    /* Unlink the middle entry. Gamma must keep its entire disk inode
+     * even when the lower-numbered hole is subsequently reused. */
+    uint8_t survivor[512],after_reuse[512],bitmap[8];
+    const off_t gamma_at=69*512;
+    const off_t free_at=3*4096+24;
+    CHECK(pread(m.fd,survivor,sizeof(survivor),gamma_at)==512);
+    CHECK(core->remove(mount,"/Beta")==IFS_FS_OK);
+    CHECK(pread(m.fd,bitmap,8,free_at)==8 && bitmap[7]==0xd0u);
+    CHECK(pread(m.fd,after_reuse,512,gamma_at)==512 && !memcmp(survivor,after_reuse,512));
+    CHECK(core->unmount(mount)==IFS_FS_OK);
+    CHECK(core->mount(&h,&mount,&info)==IFS_FS_OK);
+    CHECK(core->stat(mount,"/Beta",&entry)==IFS_FS_NOT_FOUND);
+    CHECK(core->read(mount,"/Gamma",0,actual,512)==IFS_FS_OK && !memcmp(values+1,actual,512));
+    CHECK(core->create(mount,"/Beta",IFS_FS_ENTRY_FILE)==IFS_FS_OK);
+    CHECK(core->write(mount,"/Beta",0,values,511)==IFS_FS_OK);
+    CHECK(pread(m.fd,bitmap,8,free_at)==8 && bitmap[7]==0xc0u);
+    CHECK(pread(m.fd,after_reuse,512,gamma_at)==512 && !memcmp(survivor,after_reuse,512));
+    CHECK(core->rename(mount,"/Gamma","/Survivor")==IFS_FS_OK);
+    CHECK(core->read(mount,"/Survivor",0,actual,512)==IFS_FS_OK && !memcmp(values+1,actual,512));
+    CHECK(core->rename(mount,"/Survivor","/Gamma")==IFS_FS_OK);
+    CHECK(defrag->plan(mount,"/Gamma",0,&plan)==IFS_FS_OK && plan);
+    CHECK(defrag->execute(mount,plan,&moved)==IFS_FS_OK);
+    CHECK(defrag->verify(mount,plan)==IFS_FS_OK);
+    defrag->release_plan(mount,plan);
+    puts("XFS stable inode identity, free bitmap and non-sequential reuse PASS");
     CHECK(vol->check(mount,0,&errors)==IFS_FS_OK && !errors);
     CHECK(core->unmount(mount)==IFS_FS_OK);
     CHECK(core->mount(&ro,&mount,&info)==IFS_FS_OK);
