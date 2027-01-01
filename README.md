@@ -1,5 +1,26 @@
 # Filesystem-XFS4
 
+## Offline engineering handbook
+
+The [XFS version 4 handbook](docs/XFS4.pdf) explores **Legacy allocation-group metadata**. Its 43 pages include a worked image, annotated source, field tables, I/O traces, recovery exercises and a linked index.
+
+The lab pins the provider source at [2f1c1182114a](https://github.com/Infiltrator-Projects/Filesystem-XFS4/tree/2f1c1182114ae1c0808b811f889cb2648cc9fb74). It exercises the stated geometry. The project’s qualification limits still apply.
+
+Save the original PDF and extract the attached `workshop.zip`. With the Linux development tools listed in the lab, run these commands from the checkout root using a fresh study directory.
+
+```sh
+mkdir study
+pdfdetach -save 1 -o study/workshop.zip docs/XFS4.pdf
+cd study
+unzip -q workshop.zip
+sh run.sh
+python3 construct.py empty
+python3 construct.py example
+cmp example.img specimen.img
+```
+
+The Python constructors use the recorded sector placements for this example. The separate compiled exercise calculates the layout through the formatter. Both work on new regular files without network access. See `START.txt` and `ORIGIN` in the attachment for prerequisites and source revisions.
+
 The standalone `XFS4.so` Common V2 provider owns XFS version 4 (module ID `xfs4`, selector 4). XFS5 belongs to [Filesystem-XFS5](https://github.com/Infiltrator-Projects/Filesystem-XFS5). Both use the XFSB signature. The low four bits of the on-disk version select the provider.
 
 The reader handles classic metadata, directory and file extents, and clean internal logs. Hosted formatting creates four equal allocation groups, 4096-byte blocks, 512-byte sectors and inodes, an internal 64 MiB log, classic free space trees and v2 inodes. Use a power-of-two volume from 512 MiB through 16 GiB. The host may expose 512-byte or 4096-byte sectors. The default is 1 GiB.

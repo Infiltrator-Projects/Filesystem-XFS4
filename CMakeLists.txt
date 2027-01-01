@@ -87,18 +87,14 @@ if(BUILD_TESTING)
    xfs-v2-only-dynamic-export PROPERTIES LABELS "install-smoke" TIMEOUT 30)
 endif()
 
-# Generate the same versioned PDF as the standalone native source installer.
+# Stage the same reviewed handbook in CMake and source-first packages.
 set(XFS_GENERATED_PDF "${CMAKE_CURRENT_BINARY_DIR}/Filesystem-XFS4.pdf")
 add_custom_command(
  OUTPUT "${XFS_GENERATED_PDF}"
- COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/standalone/generate_manual.py"
-         "${CMAKE_CURRENT_SOURCE_DIR}/VERSION"
-         "${CMAKE_CURRENT_SOURCE_DIR}/docs/XFS4.pdfstreams"
-         "${XFS_GENERATED_PDF}"
- DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION"
-         "${CMAKE_CURRENT_SOURCE_DIR}/docs/XFS4.pdfstreams"
-         "${CMAKE_CURRENT_SOURCE_DIR}/standalone/manual.py"
-         "${CMAKE_CURRENT_SOURCE_DIR}/standalone/generate_manual.py"
+ COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+         "${CMAKE_CURRENT_SOURCE_DIR}/docs/XFS4.pdf" "${XFS_GENERATED_PDF}"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/docs/XFS4.pdf"
+ COMMENT "Stage the offline engineering handbook"
  VERBATIM)
 add_custom_target(xfs-manual ALL DEPENDS "${XFS_GENERATED_PDF}")
 install(TARGETS xfs-driver LIBRARY DESTINATION /System/Filesystems)
