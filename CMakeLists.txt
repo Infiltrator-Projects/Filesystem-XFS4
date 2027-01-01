@@ -97,6 +97,6 @@ add_custom_command(
  COMMENT "Stage the offline engineering handbook"
  VERBATIM)
 add_custom_target(xfs-manual ALL DEPENDS "${XFS_GENERATED_PDF}")
-install(TARGETS xfs-driver LIBRARY DESTINATION /System/Filesystems)
+install(FILES "$<TARGET_FILE:xfs-driver>" DESTINATION /System/Libraries/Filesystems RENAME "XFS 4.so")
 install(FILES "${XFS_GENERATED_PDF}"
-        DESTINATION /System/Resources/Documentation)
+        DESTINATION /System/Resources/Manuals/Filesystems RENAME "XFS 4.pdf")
