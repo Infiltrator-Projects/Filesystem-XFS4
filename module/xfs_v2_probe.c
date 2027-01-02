@@ -596,32 +596,45 @@ static const IfsFsDefragOpsV2 defrag_ops={
     .map=map_file,.plan=x_plan,.execute=x_execute,.verify=x_verify,.recover=x_recover,.release_plan=x_free_plan
 };
 #endif
-static const IfsFsCoreOpsV2 core = {
-    .header = {IFS_FS_GROUP_ABI_V2, sizeof(IfsFsCoreOpsV2), IFS_FS_GROUP_CORE, 0u,
-               IFS_FS_CORE_PROBE | IFS_FS_CORE_MOUNT | IFS_FS_CORE_STAT | IFS_FS_CORE_LIST |
-                   IFS_FS_CORE_READ
+#include "filesystem_identity_v2.h"
+
+static int identify_format_v2(const IfsFsHostRuntimeV2 *h)
+{
+    uint8_t b[102];
+    int rc = ifs_id_read(h, 0u, b, sizeof b);
+    if (rc) return rc;
+    return ifs_id_bytes(b, "XFSB", 4) && (ifs_id_be16(b + 100) & 15u) == 4u ? IFS_FS_OK : IFS_FS_NOT_FOUND;
+}
+
+static const IfsFsIdentityCoreV2 core = {
+    {
+        .header = {IFS_FS_GROUP_ABI_V2, sizeof(IfsFsIdentityCoreV2), IFS_FS_GROUP_CORE, 0u,
+                   IFS_FS_CORE_PROBE | IFS_FS_CORE_MOUNT | IFS_FS_CORE_STAT | IFS_FS_CORE_LIST |
+                       IFS_FS_CORE_READ
 #ifndef IFS_XFS_FIRMWARE
-                   | IFS_FS_CORE_CREATE | IFS_FS_CORE_WRITE | IFS_FS_CORE_REMOVE
-                   | IFS_FS_CORE_RENAME | IFS_FS_CORE_TRUNCATE
+                       | IFS_FS_CORE_CREATE | IFS_FS_CORE_WRITE | IFS_FS_CORE_REMOVE
+                       | IFS_FS_CORE_RENAME | IFS_FS_CORE_TRUNCATE
+#endif
+        },
+        .probe = probe,
+        .mount = mount_volume,
+        .unmount = unmount_volume,
+        .stat = stat_file,
+        .directory_entry = list_directory,
+        .read = read_file
+#ifndef IFS_XFS_FIRMWARE
+        ,.create=x_create,.write=x_write,
+          .remove=remove_regular,.rename=rename_regular,.truncate=truncate_regular
 #endif
     },
-    .probe = probe,
-    .mount = mount_volume,
-    .unmount = unmount_volume,
-    .stat = stat_file,
-    .directory_entry = list_directory,
-    .read = read_file
-#ifndef IFS_XFS_FIRMWARE
-    ,.create=x_create,.write=x_write,
-      .remove=remove_regular,.rename=rename_regular,.truncate=truncate_regular
-#endif
+    IFS_FS_IDENTITY_TAG_V2, identify_format_v2
 };
 static const IfsFsGroupHeaderV2 *query(uint32_t group, uint32_t lo, uint32_t hi)
 {
     if (lo > IFS_FS_GROUP_ABI_V2 || hi < IFS_FS_GROUP_ABI_V2)
         return NULL;
     if (group == IFS_FS_GROUP_CORE)
-        return &core.header;
+        return &core.base.header;
     if (group == IFS_FS_GROUP_VOLUME)
         return &volume_ops.header;
     if (group == IFS_FS_GROUP_METADATA) return &metadata_ops.header;
